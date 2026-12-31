@@ -116,6 +116,7 @@ function vr_external_images_bulk_resize_message(){
 * Output the javascript needed for making ajax calls into the header
 **/
 function vr_external_images_bulk_resize_admin_javascript() {
+	echo "<script type=\"text/javascript\">var vrExternalImagesNonce = '" . esc_js( wp_create_nonce( 'vr_external_image_ajax' ) ) . "';</script>\n";
 	echo "<script type=\"text/javascript\" src=\"".VR_EXTERNAL_IMAGES_URL."/import-external-images.js\" ></script>\n";
 }
 	
@@ -124,6 +125,12 @@ function vr_external_images_bulk_resize_admin_javascript() {
 * Used in import-external-images.js
 **/
 function vr_external_image_get_backcatalog_ajax() {
+	check_ajax_referer( 'vr_external_image_ajax' );
+
+	if ( ! current_user_can( 'upload_files' ) ) {
+		wp_send_json( array( 'success' => false, 'posts' => array() ), 403 );
+	}
+
 	$posts_to_import = vr_external_image_get_backcatalog();	
 	
 	if(!empty($posts_to_import)) {
@@ -142,10 +149,12 @@ function vr_external_image_get_backcatalog_ajax() {
 * Used in import-external-images.js
 **/
 function vr_external_image_import_all_ajax() {
-			
+
 	global $wpdb;
-	
-	$post_id = intval( $_POST['vr_import_images_post'] );
+
+	check_ajax_referer( 'vr_external_image_ajax' );
+
+	$post_id = isset( $_POST['vr_import_images_post'] ) ? intval( $_POST['vr_import_images_post'] ) : 0;
 	$response = array();
 	
 	if (!$post_id) {
@@ -159,7 +168,15 @@ function vr_external_image_import_all_ajax() {
 	}
 	
 	$post = get_post($post_id);
-	
+
+	if ( ! $post || ! current_user_can( 'edit_post', $post_id ) || ! current_user_can( 'upload_files' ) ) {
+		echo json_encode( array(
+			'success' => false,
+			'message' => 'You are not allowed to import images for this post.'
+		) );
+		die();
+	}
+
 	// do what we need with image...
 	$response = vr_external_image_import_images( $post_id , true );
 	$postTitle = $post->post_title;
@@ -294,10 +311,16 @@ function vr_external_image_import_images( $post_id , $force = false ) {
 	if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) 
 		return;
 
-	if ( isset($_REQUEST['vr_import_external_images_nonce']) ) {
-		if ( $force == false && !wp_verify_nonce( $_REQUEST['vr_import_external_images_nonce'] , 'vr_import_external_images_nonce' ) ) 
+	if ( $force == false && isset( $_POST['vr_import_external_images'] ) ) {
+		if ( ! isset( $_REQUEST['vr_import_external_images_nonce'] ) || ! wp_verify_nonce( $_REQUEST['vr_import_external_images_nonce'] , 'vr_import_external_images_nonce' ) )
 		return;
 	}
+
+	// Importing sideloads media and rewrites post content, so the caller
+	// must be able to edit this post and upload files, on every path
+	// (per-post save, bulk AJAX, and the backcatalog form alike).
+	if ( ! current_user_can( 'edit_post', $post_id ) || ! current_user_can( 'upload_files' ) )
+		return;
 
 	if ( $force == false && $pagenow != 'post.php' )
 		return;
@@ -573,6 +596,12 @@ function vr_external_image_get_backcatalog() {
 	$posts_to_import = array();
 	foreach( $posts as $post ) {
 		$count_images = 0;
+
+		// Only surface posts the current user may edit; the query above
+		// spans every status, including private, draft, and trash.
+		if ( ! current_user_can( 'edit_post', $post->ID ) ) {
+			continue;
+		}
 
 		try {
 			$imgs = vr_external_image_get_img_tags($post->ID);

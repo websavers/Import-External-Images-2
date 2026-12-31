@@ -21,7 +21,8 @@ function vr_external_images_import_images() {
 	//jQuery(document).scrollTop(target.offset().top);
 
 	var data = {
-		action: 'vr_external_image_get_backcatalog_ajax'
+		action: 'vr_external_image_get_backcatalog_ajax',
+		_ajax_nonce: (typeof vrExternalImagesNonce !== 'undefined') ? vrExternalImagesNonce : ''
 	};
 	
 	jQuery.post( ajaxurl, data , function(response) {
@@ -52,6 +53,7 @@ function vr_external_images_import_all(posts,next_post) {
 	
 	var data = {
 		action: 'vr_external_image_import_all_ajax',
+		_ajax_nonce: (typeof vrExternalImagesNonce !== 'undefined') ? vrExternalImagesNonce : '',
 		vr_import_images_post: posts[next_post]
 	};
 	
